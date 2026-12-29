@@ -28,7 +28,7 @@ export default {
     if (url.pathname !== '/api/preorder') return env.ASSETS.fetch(request);
     if (request.method === 'GET') {
       if(configured(env)) ctx.waitUntil(recoverSetup(env).catch(()=>{}));
-      return Response.json({ version: 20, ready: !!env.PREORDERS && typeof env.ORDERS?.limit === 'function' },
+      return Response.json({ version: 21, ready: !!env.PREORDERS && typeof env.ORDERS?.limit === 'function' },
         { headers: { 'Cache-Control': 'no-store' } });
     }
     if (request.method !== 'POST') return result(405);
@@ -165,7 +165,7 @@ async function setupBot(env) {
 }
 async function totals(db,where='') {
   const r=await db.prepare('SELECT count(*) AS n,coalesce(sum(quantity),0) AS units FROM orders '+where).first();
-  return 'Заявок: '+r.n+' · Устройств: '+r.units;
+  return 'Заявок: '+r.n+' · Заказанных устройств: '+r.units;
 }
 const line = r => r.created+' МСК\n'+r.name+' · '+r.contact+' · '+r.quantity+' шт.';
 const selectRows = "SELECT datetime(created_at,'+3 hours') AS created,name,contact,quantity FROM orders ";

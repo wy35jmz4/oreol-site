@@ -30,7 +30,7 @@ export default {
     if (url.pathname !== '/api/preorder') return env.ASSETS.fetch(request);
     if (request.method === 'GET') {
       
-      return Response.json({ version: 22, ready: !!env.PREORDERS && typeof env.ORDERS?.limit === 'function' },
+      return Response.json({ version: 23, ready: !!env.PREORDERS && typeof env.ORDERS?.limit === 'function' },
         { headers: { 'Cache-Control': 'no-store' } });
     }
     if (request.method !== 'POST') return result(405);
@@ -147,7 +147,7 @@ async function setupBot(env) {
   const db = env.PREORDERS;
   await db.prepare('CREATE TABLE IF NOT EXISTS bot_state (id INTEGER PRIMARY KEY, state TEXT, updated TEXT)').run();
   const last = await db.prepare('SELECT state FROM bot_state WHERE id=1').first();
-  if (last?.state==='ready-v22') return;
+  if (last?.state==='ready-v23') return;
   let state, step='identity';
   try {
     const me = await telegram(env,'getMe',{});
@@ -159,7 +159,7 @@ async function setupBot(env) {
     step='check';
     const hook = await telegram(env,'getWebhookInfo',{});
     if (hook.url!==endpoint) throw {error:'wrong-url'};
-    state='ready-v22';
+    state='ready-v23';
   } catch(e) { state=step+'-'+(e.error || 'setup-error'); }
   await db.prepare("INSERT OR REPLACE INTO bot_state VALUES(1,?,datetime('now'))").bind(state).run();
 }

@@ -114,7 +114,7 @@ async function deliver(env) {
 }
 
 const endpoint = 'https://oreol.capybararobro.workers.dev/api/telegram';
-const commands = {orders:'Заявки и их статусы', analytics:'Аналитика сайта', stats:'Статистика', today:'Заявки за сегодня', last:'Последние 5 заявок', export:'Выгрузка для Excel', total:'Всего устройств'};
+const commands = {orders:'Заявки и их статусы', pending:'Невыполненные заказы', active:'Все активные заказы', analytics:'Аналитика сайта', stats:'Статистика', today:'Заявки за сегодня', last:'Последние 5 заявок', export:'Выгрузка для Excel', total:'Всего устройств'};
 const help = Object.entries(commands).map(([k,v])=>'/'+k+' — '+v).join('\n');
 const configured = env => !!env.TELEGRAM_BOT_TOKEN && /^[1-9]\d+$/.test(env.TELEGRAM_CHAT_ID || '');
 async function telegram(env,method,data) {
@@ -219,7 +219,8 @@ async function webhook(request,env) {
   const db=env.PREORDERS;
   try {
     await toolsSchema(db);
-    if(cmd==='orders') await orderPage(env,0);
+    if(cmd==='pending'||cmd==='active') await pendingOrders(env);
+    else if(cmd==='orders') await orderPage(env,0);
     else if(cmd==='analytics') await analytics(env,7);
     else if(cmd==='export') await exportOrders(env);
     else if(cmd==='stats'||cmd==='total') {
@@ -253,6 +254,15 @@ async function display(env,msg,text,reply_markup){
   if(!msg) return send(env,text,reply_markup);
   return telegram(env,'editMessageText',{chat_id:env.TELEGRAM_CHAT_ID,message_id:msg,text,reply_markup,link_preview_options:{is_disabled:true}});
 }
+async function pendingOrders(env) {
+  const db=env.PREORDERS;
+  const {results}=await db.prepare(`SELECT datetime(orders.created_at,'+3 hours') AS created, orders.name,orders.contact,orders.quantity,orders.id,coalesce(order_stages.phase,0) AS phase FROM orders LEFT JOIN order_stages ON order_stages.order_id=orders.id WHERE coalesce(order_stages.phase,0) NOT IN (1,2) ORDER BY orders.created_at DESC LIMIT 50`).all();
+  if(!results.length){ await send(env,'📭 Невыполненных заказов нет.'); return; }
+  const total=results.reduce((n,r)=>n+r.quantity,0);
+  const text='📋 Невыполненные заказы\nВсего: '+results.length+' · Заказанных устройств: '+total+'\n\n'+results.map((r,i)=>(i+1)+'. '+line({...r,created:r.created})+'\nID: '+r.id.slice(0,8)).join('\n\n');
+  await send(env,text);
+}
+
 async function orderPage(env,page,msg){
   const db=env.PREORDERS;
   const {results}=await db.prepare(selectRows+newest+'LIMIT 6 OFFSET ?').bind(page*5).all();

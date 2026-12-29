@@ -772,29 +772,45 @@ photoArea.addEventListener('pointercancel',()=>{swipeStart=null});
 const orderDialog=$('#order');
 const orderForm=$('#request');
 const orderError=$('#order-error');
+const backup=$('#mail-backup');
+function clearOrderError(){
+  backup.hidden=true;
+  backup.removeAttribute('href');
+  orderError.hidden=true;
+}
+orderForm.oninput=clearOrderError;
+function offerEmail(payload){
+  const text=['Имя: '+payload.name,'Контакт: '+payload.contact,'Количество: '+payload.quantity].join('\n');
+  backup.href='mailto:oreol.preorder@gmail.com?subject='+encodeURIComponent('Предзаказ Oreol')+'&body='+encodeURIComponent(text);
+  backup.hidden=false;
+}
 const sendOrder=$('#request button[type=submit]');
 for(const button of document.querySelectorAll('.preorder')){
   button.onclick=()=>{
     $('#order-title').textContent='Предзаказ Oreol';
     orderForm.hidden=false;
     $('#thank-you').hidden=true;
-    orderError.hidden=true;
+    clearOrderError();
     orderDialog.showModal();
   };
 }
 $('#order-close').onclick=()=>orderDialog.close();
+let orderId;
+let previousOrder;
 orderForm.onsubmit=async event=>{
   event.preventDefault();
   if(sendOrder.disabled)return;
   const values=new FormData(orderForm);
   const payload={
     name:values.get('name').trim(),
-    contact:values.get('contact').trim(),
+    contact:values.get('contact').trim().replace(/^@(?=[^@]+@)/,''),
     quantity:Number(values.get('quantity')),
     website:values.get('website')
   };
-  orderError.hidden=true;
+  clearOrderError();
+  $('#reply').value=payload.contact;
   sendOrder.disabled=true;
+  for(const input of orderForm.querySelectorAll('input'))input.readOnly=true;
   sendOrder.textContent='Отправляем…';
   try{
     if(location.protocol==='file:'){
@@ -802,9 +818,14 @@ orderForm.onsubmit=async event=>{
       orderError.hidden=false;
       return;
     }
+    const body=JSON.stringify(payload);
+    if(previousOrder!==body){
+      orderId=crypto.randomUUID();
+      previousOrder=body;
+    }
     const response=await fetch('/api/preorder',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(payload),signal:AbortSignal.timeout(18000)
+      method:'POST',headers:{'Content-Type':'application/json','X-Order-Id':orderId},
+      body,signal:AbortSignal.timeout(18000)
     });
     const isJson=response.headers.get('content-type')?.includes('application/json');
     const data=isJson?await response.json():null;
@@ -820,18 +841,24 @@ orderForm.onsubmit=async event=>{
         422:'Проверьте имя, контакт (@username или email) и количество от 1 до 999.',
         429:'Слишком много попыток. Попробуйте через минуту.'
       };
-      orderError.textContent=messages[response.status]||(response.ok?unavailable:'Отправку подтвердить не удалось. Напишите нам в Telegram.');
+      orderError.textContent=messages[response.status]||(response.ok?unavailable:'Отправку подтвердить не удалось.');
+      if(data?.code==='contact')orderError.textContent='Укажите Telegram в формате @username или email вида name@example.ru.';
+      if(response.status===502&&data?.code)orderError.textContent+=' Код '+data.code;
+      if(response.status===409||response.status>=500)offerEmail(payload);
       orderError.hidden=false;
       return;
     }
+    previousOrder=null;
     orderForm.reset();
     orderForm.hidden=true;
-    $('#order-title').textContent='Заявка отправлена';
+    $('#order-title').textContent='Заявка сохранена';
     $('#thank-you').hidden=false;
   }catch{
+    offerEmail(payload);
     orderError.textContent='Нет подтверждения отправки. Проверьте соединение или свяжитесь с нами в Telegram.';
     orderError.hidden=false;
   }finally{
+    for(const input of orderForm.querySelectorAll('input'))input.readOnly=false;
     sendOrder.disabled=false;
     sendOrder.textContent='Отправить заявку ↗';
   }

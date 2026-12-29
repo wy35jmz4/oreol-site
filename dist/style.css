@@ -382,3 +382,5 @@ button:disabled{opacity:.55;cursor:default}
 #request .pill{background:#00634c;color:#fff;min-height:48px;font-weight:600}
 #request .pill:hover{background:#004e3b}
 #order #order-error{background:#fff0eb;color:#852d1f;border-radius:10px;padding:12px;font-size:14px}
+
+#mail-backup{color:#00634c;text-decoration:underline;text-underline-offset:3px}

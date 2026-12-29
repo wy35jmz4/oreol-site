@@ -27,6 +27,7 @@ export default {
     if (url.pathname === '/api/telegram') return webhook(request,env);
     if (url.pathname !== '/api/preorder') return env.ASSETS.fetch(request);
     if (request.method === 'GET') {
+      if(configured(env)) ctx.waitUntil(recoverSetup(env).catch(()=>{}));
       return Response.json({ version: 20, ready: !!env.PREORDERS && typeof env.ORDERS?.limit === 'function' },
         { headers: { 'Cache-Control': 'no-store' } });
     }
@@ -117,9 +118,11 @@ const configured = env => !!env.TELEGRAM_BOT_TOKEN && /^[1-9]\d+$/.test(env.TELE
 async function telegram(env,method,data) {
   const form = data instanceof FormData;
   let res;
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),12000);
   try {
-    res = await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method, {
-      method:'POST', redirect:'error', signal:AbortSignal.timeout(12000),
+    res = await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN.trim()+'/'+method, {
+      method:'POST', redirect:'manual', signal:controller.signal,
       headers:form ? {} : {'Content-Type':'application/json'},
       body:form ? data : JSON.stringify(data)
     });
@@ -127,14 +130,14 @@ async function telegram(env,method,data) {
     if (res.ok && body.ok) return body.result;
     throw {status:body.error_code || res.status,seconds:body.parameters?.retry_after};
   } catch(e) {
-    throw {error:'tg-'+(e.status || res?.status || 'network'),delay:(Number(e.seconds)||0)*1000};
-  }
+    throw {error:'tg-'+(e.status || res?.status || (controller.signal.aborted?'timeout':e.name || 'network')),delay:(Number(e.seconds)||0)*1000};
+  } finally { clearTimeout(timer); }
 }
 function send(env,text) {
   return telegram(env,'sendMessage',{chat_id:env.TELEGRAM_CHAT_ID,text,protect_content:true,link_preview_options:{is_disabled:true}});
 }
 async function secret(env) {
-  const bytes = new TextEncoder().encode('oreol-webhook-v1:'+env.TELEGRAM_BOT_TOKEN);
+  const bytes = new TextEncoder().encode('oreol-webhook-v1:'+env.TELEGRAM_BOT_TOKEN.trim());
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 }
 async function setupBot(env) {
@@ -143,17 +146,21 @@ async function setupBot(env) {
   await db.prepare('CREATE TABLE IF NOT EXISTS bot_state (id INTEGER PRIMARY KEY, state TEXT, updated TEXT)').run();
   const last = await db.prepare('SELECT state FROM bot_state WHERE id=1').first();
   if (last?.state==='ready') return;
-  let state;
+  let state, step='identity';
   try {
     const me = await telegram(env,'getMe',{});
     if (me.username!=='oreol_agent') throw {error:'wrong-bot'};
+    step='webhook';
     await telegram(env,'setWebhook',{url:endpoint,secret_token:await secret(env),allowed_updates:['message']});
+    step='menu';
     await telegram(env,'setMyCommands',{commands:Object.entries(commands).map(([command,description])=>({command,description})),scope:{type:'chat',chat_id:env.TELEGRAM_CHAT_ID}});
+    step='check';
     const hook = await telegram(env,'getWebhookInfo',{});
     if (hook.url!==endpoint) throw {error:'wrong-url'};
+    step='welcome';
     await send(env,'✅ Oreol подключён. Это проверка уведомлений.\n\n'+help);
     state='ready';
-  } catch(e) { state=e.error || 'setup-error'; }
+  } catch(e) { state=step+'-'+(e.error || 'setup-error'); }
   await db.prepare("INSERT OR REPLACE INTO bot_state VALUES(1,?,datetime('now'))").bind(state).run();
 }
 async function totals(db,where='') {
@@ -218,4 +225,10 @@ async function webhook(request,env) {
     } else await send(env,'Oreol · Предзаказы\n\n'+help);
   } catch { return new Response(null,{status:503}); }
   return ok();
+}
+
+// Allow one recovery after a legacy transport failure. Atomic claim prevents duplicate setup.
+async function recoverSetup(env) {
+  const db=env.PREORDERS;
+  if(await db.prepare("UPDATE bot_state SET state='recovering' WHERE id=1 AND state='tg-network' RETURNING id").first()) await setupBot(env);
 }

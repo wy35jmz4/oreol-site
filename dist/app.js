@@ -770,6 +770,18 @@ photoArea.addEventListener('pointerup',event=>{
 photoArea.addEventListener('pointercancel',()=>{swipeStart=null});
 
 const orderDialog=$('#order');
+// Aggregate only, no cookies, visitor IDs, contact fields or raw referrers.
+const oreolMetric=(()=>{
+  const tag=(new URLSearchParams(location.search).get('utm_source')||'').toLowerCase();
+  const source=tag==='qr'?'qr':['tg','telegram'].includes(tag)||/^https?:\/\/(?:t\.me|(?:web\.)?telegram\.org)(?:\/|$)/i.test(document.referrer)?'tg':tag||document.referrer&&!document.referrer.startsWith(location.origin+'/')?'other':'direct';
+  const seen=new Set();
+  return event=>{
+    if(location.protocol!=='https:'||seen.has(event))return;
+    seen.add(event);
+    fetch('/api/metric?event='+event+'&source='+source,{method:'POST',credentials:'omit',referrerPolicy:'origin',keepalive:true}).catch(()=>{});
+  };
+})();
+oreolMetric('view');
 const orderForm=$('#request');
 const orderError=$('#order-error');
 const backup=$('#mail-backup');
@@ -792,6 +804,7 @@ for(const button of document.querySelectorAll('.preorder')){
     $('#thank-you').hidden=true;
     clearOrderError();
     orderDialog.showModal();
+    oreolMetric('open');
   };
 }
 $('#order-close').onclick=()=>orderDialog.close();
@@ -848,6 +861,7 @@ orderForm.onsubmit=async event=>{
       orderError.hidden=false;
       return;
     }
+    oreolMetric('converted');
     previousOrder=null;
     orderForm.reset();
     orderForm.hidden=true;
